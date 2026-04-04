@@ -1,0 +1,76 @@
+# Repo Review Digest
+
+Repo Review Digest is a small local manual script that scans repos you touched recently, runs a few deterministic hygiene checks, optionally asks OpenAI for a concise review, and writes one markdown report.
+
+It is intentionally small:
+
+- local only
+- manual run
+- no daemon
+- no database
+- no browser UI
+- no multi-agent orchestration
+
+## Usage
+
+```bash
+python run_repo_review.py
+```
+
+Optional flags:
+
+```bash
+python run_repo_review.py --days 2 --max-repos 5 --output output/custom_report.md
+```
+
+The script prints the digest to the terminal and writes a markdown report to `output/repo_review_report.md` by default.
+
+## Config
+
+Defaults live in `config.py`.
+
+Useful environment overrides:
+
+- `REPO_REVIEW_PROJECTS_ROOT`
+- `REPO_REVIEW_LOOKBACK_DAYS`
+- `REPO_REVIEW_MAX_REPOS`
+- `REPO_REVIEW_MAX_CHANGED_FILES`
+- `REPO_REVIEW_OUTPUT_PATH`
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`
+- `OPENAI_TIMEOUT_SECONDS`
+
+`OPENAI_API_KEY` is optional. If it is missing, or if the API call fails, the script still produces a report from deterministic scanning and checks.
+
+You can also place these values in a local `.env` file. Existing shell environment variables still take precedence.
+
+## What It Reviews
+
+For each recently changed repo, the MVP gathers:
+
+- repo name and path
+- current branch
+- recent commit messages in the lookback window
+- changed files
+- compact diff stats
+- uncommitted change status
+
+Deterministic checks include:
+
+- missing `README`
+- missing `.gitignore`
+- tracked secret-like file heuristics
+- large change set
+- code changes without tests touched
+- docs drift clues
+- uncommitted changes
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## Small Next Upgrade
+
+If the MVP proves useful, the next sensible upgrade is to add a repo inclusion/exclusion list so the scan can ignore noisy sandbox repos without changing the core workflow.
