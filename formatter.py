@@ -26,13 +26,19 @@ def build_markdown_report(
         f"Review status: {review_status}",
         "",
         _repos_heading(config.lookback_days),
-        "",
     ]
+    repo_filters = _repo_filter_line(config)
+    if repo_filters:
+        lines.append(repo_filters)
+    lines.append("")
 
     if not repos:
+        no_repos_message = "No repos were touched in the configured lookback window."
+        if repo_filters:
+            no_repos_message = "No touched repos remained after applying repo filters."
         lines.extend(
             [
-                "No repos changed in the configured lookback window.",
+                no_repos_message,
                 "",
                 "## Top cleanup actions",
                 "",
@@ -173,3 +179,19 @@ def _review_mode_label(review_mode: str) -> str:
 def _repos_heading(lookback_days: float) -> str:
     day_label = "day" if lookback_days == 1 else "days"
     return f"## Repos touched in the last {lookback_days:g} {day_label}"
+
+
+def _repo_filter_line(config: AppConfig) -> str:
+    parts: list[str] = []
+    if config.exclude_repo_names:
+        parts.append(
+            "exclude " + ", ".join(f"`{name}`" for name in config.exclude_repo_names)
+        )
+    if config.include_repo_names:
+        parts.append(
+            "include only "
+            + ", ".join(f"`{name}`" for name in config.include_repo_names)
+        )
+    if not parts:
+        return ""
+    return "Repo filters: " + "; ".join(parts) + "."

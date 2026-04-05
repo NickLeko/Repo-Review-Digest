@@ -12,6 +12,8 @@ class AppConfig:
     max_repos: int = 3
     max_changed_files: int = 10
     output_path: Path = Path("output/repo_review_report.md")
+    include_repo_names: tuple[str, ...] = ()
+    exclude_repo_names: tuple[str, ...] = ()
     max_codex_prompts: int = 2
     recent_commit_limit: int = 5
     large_diff_files_threshold: int = 20
@@ -58,6 +60,12 @@ def default_config() -> AppConfig:
         output_path=Path(
             os.getenv("REPO_REVIEW_OUTPUT_PATH", "output/repo_review_report.md")
         ).expanduser(),
+        include_repo_names=_parse_repo_name_list(
+            os.getenv("REPO_REVIEW_INCLUDE_REPOS")
+        ),
+        exclude_repo_names=_parse_repo_name_list(
+            os.getenv("REPO_REVIEW_EXCLUDE_REPOS")
+        ),
         openai_model=os.getenv("OPENAI_MODEL", "gpt-5-mini"),
         openai_timeout_seconds=int(os.getenv("OPENAI_TIMEOUT_SECONDS", "20")),
     )
@@ -78,3 +86,18 @@ def with_overrides(
     if output_path is not None:
         overrides["output_path"] = Path(output_path).expanduser()
     return replace(config, **overrides)
+
+
+def _parse_repo_name_list(raw_value: str | None) -> tuple[str, ...]:
+    if not raw_value:
+        return ()
+
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw_name in raw_value.split(","):
+        name = raw_name.strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    return tuple(names)

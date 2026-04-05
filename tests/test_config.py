@@ -5,10 +5,23 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from config import load_dotenv
+from config import default_config, load_dotenv
 
 
 class ConfigTests(unittest.TestCase):
+    def test_default_config_parses_repo_filters_from_env(self) -> None:
+        original = {key: os.environ.get(key) for key in config_keys()}
+        try:
+            os.environ["REPO_REVIEW_INCLUDE_REPOS"] = "api, web , api"
+            os.environ["REPO_REVIEW_EXCLUDE_REPOS"] = "sandbox,,scratch"
+
+            config = default_config()
+
+            self.assertEqual(config.include_repo_names, ("api", "web"))
+            self.assertEqual(config.exclude_repo_names, ("sandbox", "scratch"))
+        finally:
+            restore_env(original)
+
     def test_load_dotenv_sets_missing_values_without_overriding_existing_env(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             dotenv_path = Path(tmpdir) / ".env"
@@ -35,6 +48,13 @@ class ConfigTests(unittest.TestCase):
 
 def dotenv_keys() -> tuple[str, ...]:
     return ("OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_TIMEOUT_SECONDS")
+
+
+def config_keys() -> tuple[str, ...]:
+    return (
+        "REPO_REVIEW_INCLUDE_REPOS",
+        "REPO_REVIEW_EXCLUDE_REPOS",
+    )
 
 
 def restore_env(original: dict[str, str | None]) -> None:

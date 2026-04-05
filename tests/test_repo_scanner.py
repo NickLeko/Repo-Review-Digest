@@ -12,6 +12,20 @@ from repo_scanner import discover_recent_repos
 
 
 class RepoScannerTests(unittest.TestCase):
+    def test_discover_recent_repos_default_behavior_is_unchanged_without_filters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            now = datetime(2026, 4, 3, 20, 0, tzinfo=timezone.utc)
+
+            self._init_repo(root / "alpha-repo", now - timedelta(hours=5), "alpha change")
+            self._init_repo(root / "beta-repo", now - timedelta(hours=2), "beta change")
+            self._init_repo(root / "gamma-repo", now - timedelta(hours=1), "gamma change")
+
+            config = AppConfig(projects_root=root, lookback_days=1, max_repos=2)
+            repos = discover_recent_repos(config, now=now)
+
+            self.assertEqual([repo.name for repo in repos], ["gamma-repo", "beta-repo"])
+
     def test_discover_recent_repos_filters_by_lookback(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -77,6 +91,44 @@ class RepoScannerTests(unittest.TestCase):
 
             self.assertEqual([repo.name for repo in repos], ["relative-repo"])
             self.assertTrue(repos[0].path.is_absolute())
+
+    def test_exclude_filter_is_applied_after_touched_repos_are_identified(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            now = datetime(2026, 4, 3, 20, 0, tzinfo=timezone.utc)
+
+            self._init_repo(root / "alpha-repo", now - timedelta(hours=1), "alpha change")
+            self._init_repo(root / "beta-repo", now - timedelta(hours=2), "beta change")
+            self._init_repo(root / "gamma-repo", now - timedelta(hours=3), "gamma change")
+
+            config = AppConfig(
+                projects_root=root,
+                lookback_days=1,
+                max_repos=2,
+                exclude_repo_names=("alpha-repo",),
+            )
+            repos = discover_recent_repos(config, now=now)
+
+            self.assertEqual([repo.name for repo in repos], ["beta-repo", "gamma-repo"])
+
+    def test_include_filter_keeps_only_touched_repos_in_include_list(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            now = datetime(2026, 4, 3, 20, 0, tzinfo=timezone.utc)
+
+            self._init_repo(root / "alpha-repo", now - timedelta(hours=1), "alpha change")
+            self._init_repo(root / "beta-repo", now - timedelta(hours=2), "beta change")
+            self._init_repo(root / "old-repo", now - timedelta(days=3), "old change")
+
+            config = AppConfig(
+                projects_root=root,
+                lookback_days=1,
+                max_repos=3,
+                include_repo_names=("beta-repo", "old-repo"),
+            )
+            repos = discover_recent_repos(config, now=now)
+
+            self.assertEqual([repo.name for repo in repos], ["beta-repo"])
 
     def _init_repo(self, path: Path, commit_time: datetime, message: str) -> None:
         path.mkdir(parents=True, exist_ok=True)

@@ -26,6 +26,8 @@ python run_repo_review.py --days 2 --max-repos 5 --deterministic-only --output o
 The script prints the digest to the terminal and writes a markdown report to `output/repo_review_report.md` by default.
 Use `--deterministic-only` to guarantee that no LLM or network call is attempted.
 
+The default workflow is unchanged: the tool first finds repos touched within the configured lookback window, then reviews only those repos.
+
 ## Test
 
 The repo uses only the Python standard library, so there are no third-party dependencies to install for the test suite.
@@ -46,7 +48,7 @@ Expected output:
 
 - terminal output with the full markdown digest
 - a markdown report written to `output/repo_review_report.md` by default
-- one section per recently changed repo with branch, commits, changed files, risk, and cleanup guidance
+- one section per repo touched in the lookback window with branch, commits, changed files, risk, and cleanup guidance
 
 ## Config
 
@@ -59,6 +61,8 @@ Useful environment overrides:
 - `REPO_REVIEW_MAX_REPOS`
 - `REPO_REVIEW_MAX_CHANGED_FILES`
 - `REPO_REVIEW_OUTPUT_PATH`
+- `REPO_REVIEW_EXCLUDE_REPOS`
+- `REPO_REVIEW_INCLUDE_REPOS`
 - `OPENAI_API_KEY`
 - `OPENAI_MODEL`
 - `OPENAI_TIMEOUT_SECONDS`
@@ -67,9 +71,22 @@ Useful environment overrides:
 
 You can also place these values in a local `.env` file. Existing shell environment variables still take precedence.
 
+Optional exact-name repo filters are applied only after touched repos are discovered:
+
+- `REPO_REVIEW_EXCLUDE_REPOS` removes matching repo names from the touched set
+- `REPO_REVIEW_INCLUDE_REPOS` keeps only repos that are both touched and listed
+- if both are set, exclude runs first and include runs second
+
+Example `.env` snippet:
+
+```bash
+REPO_REVIEW_EXCLUDE_REPOS=noisy-sandbox,throwaway-spike
+REPO_REVIEW_INCLUDE_REPOS=Repo-Review-Digest,client-api
+```
+
 ## What It Reviews
 
-For each recently changed repo, the MVP gathers:
+For each repo touched in the lookback window, the MVP gathers:
 
 - repo name and path
 - current branch
@@ -87,7 +104,3 @@ Deterministic checks include:
 - code changes without tests touched
 - docs drift clues
 - uncommitted changes
-
-## Small Next Upgrade
-
-If the MVP proves useful, the next sensible upgrade is to add a repo inclusion/exclusion list so the scan can ignore noisy sandbox repos without changing the core workflow.

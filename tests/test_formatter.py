@@ -72,11 +72,71 @@ class FormatterTests(unittest.TestCase):
             review_status="deterministic only (no repos)",
         )
 
-        self.assertIn("No repos changed in the configured lookback window.", report)
+        self.assertIn("No repos were touched in the configured lookback window.", report)
         self.assertIn("Review status: deterministic only (no repos)", report)
         self.assertIn("## Repos touched in the last 30 days", report)
         self.assertIn("## Top cleanup actions", report)
         self.assertIn("## Suggested Codex prompts", report)
+
+    def test_markdown_report_handles_no_recent_repos_after_filters(self) -> None:
+        report = build_markdown_report(
+            [],
+            {},
+            [],
+            generated_at=datetime(2026, 4, 3, 20, 0, tzinfo=timezone.utc),
+            config=AppConfig(
+                projects_root=Path("/tmp/projects"),
+                exclude_repo_names=("noisy-sandbox",),
+            ),
+            review_mode="deterministic",
+            review_status="deterministic only (no repos)",
+        )
+
+        self.assertIn("Repo filters: exclude `noisy-sandbox`.", report)
+        self.assertIn("No touched repos remained after applying repo filters.", report)
+
+    def test_markdown_report_keeps_touched_heading_and_readable_filter_summary(self) -> None:
+        repo = RepoMetadata(
+            name="demo-repo",
+            path=Path("/tmp/demo-repo"),
+            branch="main",
+            recent_commits=["abc123 Add scanner"],
+            changed_files=["repo_scanner.py"],
+            diff_stat="1 file changed",
+            diff_summary=DiffSummary(files_changed=1, insertions=10, deletions=2),
+            has_uncommitted_changes=False,
+        )
+        review = RepoReview(
+            repo_path=str(repo.path),
+            repo_name=repo.name,
+            risk_level="low",
+            assessment="Low-risk touch with no urgent follow-up needed.",
+            top_cleanup_action="",
+            optional_improvement="",
+            codex_prompt="",
+            source="deterministic",
+        )
+
+        report = build_markdown_report(
+            [repo],
+            {str(repo.path): []},
+            [review],
+            generated_at=datetime(2026, 4, 3, 20, 0, tzinfo=timezone.utc),
+            config=AppConfig(
+                projects_root=Path("/tmp/projects"),
+                include_repo_names=("demo-repo",),
+                exclude_repo_names=("noisy-sandbox",),
+            ),
+            review_mode="deterministic",
+            review_status="deterministic only",
+        )
+
+        self.assertIn("## Repos touched in the last 1 day", report)
+        self.assertIn(
+            "Repo filters: exclude `noisy-sandbox`; include only `demo-repo`.",
+            report,
+        )
+        self.assertIn("### demo-repo", report)
 
 
 if __name__ == "__main__":

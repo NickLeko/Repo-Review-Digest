@@ -102,6 +102,7 @@ def discover_recent_repos(
             recent_repo_activity.append((repo_path, last_changed_at))
 
     recent_repo_activity.sort(key=lambda item: item[1], reverse=True)
+    recent_repo_activity = _filter_recent_repo_activity(recent_repo_activity, config)
     selected = recent_repo_activity[: config.max_repos]
 
     return [
@@ -113,6 +114,27 @@ def discover_recent_repos(
         )
         for repo_path, last_changed_at in selected
     ]
+
+
+def _filter_recent_repo_activity(
+    recent_repo_activity: list[tuple[Path, datetime]],
+    config: AppConfig,
+) -> list[tuple[Path, datetime]]:
+    filtered = recent_repo_activity
+
+    if config.exclude_repo_names:
+        excluded = set(config.exclude_repo_names)
+        filtered = [
+            item for item in filtered if item[0].name not in excluded
+        ]
+
+    if config.include_repo_names:
+        included = set(config.include_repo_names)
+        filtered = [
+            item for item in filtered if item[0].name in included
+        ]
+
+    return filtered
 
 
 def get_repo_last_changed_at(repo_path: Path, since: datetime) -> datetime | None:
