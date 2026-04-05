@@ -10,7 +10,51 @@ from reviewer import review_repos
 
 
 class ReviewerTests(unittest.TestCase):
-    def test_reviewer_falls_back_when_llm_call_fails(self) -> None:
+    def test_reviewer_accepts_fenced_json_response(self) -> None:
+        repo = RepoMetadata(
+            name="demo-repo",
+            path=Path("/tmp/demo-repo"),
+            branch="main",
+            recent_commits=["abc123 Add tests"],
+            changed_files=["tests/test_demo.py"],
+            diff_stat="1 file changed",
+            diff_summary=DiffSummary(files_changed=1, insertions=12, deletions=0),
+            has_uncommitted_changes=False,
+        )
+        findings = {str(repo.path): []}
+
+        def request_with_fenced_json(
+            request_body: dict[str, object],
+            api_key: str,
+            config: AppConfig,
+        ) -> dict[str, object]:
+            return {
+                "output_text": (
+                    "```json\n"
+                    '{"repo_reviews":[{"repo_path":"/tmp/demo-repo","risk_level":"low",'
+                    '"assessment":"Recent changes are small and contained.",'
+                    '"top_cleanup_action":"",'
+                    '"optional_improvement":"Keep the test fixture focused."}]}\n'
+                    "```"
+                )
+            }
+
+        reviews, review_mode, review_status = review_repos(
+            [repo],
+            findings,
+            AppConfig(projects_root=Path("/tmp/projects")),
+            api_key="test-key",
+            request_fn=request_with_fenced_json,
+        )
+
+        self.assertEqual(review_mode, "llm")
+        self.assertEqual(review_status, "LLM review succeeded")
+        self.assertEqual(reviews[0].source, "llm")
+        self.assertEqual(reviews[0].risk_level, "low")
+        self.assertEqual(reviews[0].assessment, "Recent changes are small and contained.")
+        self.assertEqual(reviews[0].optional_improvement, "Keep the test fixture focused.")
+
+    def test_deterministic_only_skips_llm_even_with_api_key(self) -> None:
         repo = RepoMetadata(
             name="demo-repo",
             path=Path("/tmp/demo-repo"),
@@ -33,22 +77,71 @@ class ReviewerTests(unittest.TestCase):
             ]
         }
 
-        def failing_request(
+        def should_not_run(
             request_body: dict[str, object],
             api_key: str,
             config: AppConfig,
         ) -> dict[str, object]:
-            raise RuntimeError("API unavailable")
+            raise AssertionError("LLM request should not run in deterministic-only mode")
 
-        reviews, review_mode = review_repos(
+        reviews, review_mode, review_status = review_repos(
             [repo],
             findings,
             AppConfig(projects_root=Path("/tmp/projects")),
             api_key="test-key",
-            request_fn=failing_request,
+            request_fn=should_not_run,
+            deterministic_only=True,
+        )
+
+        self.assertEqual(review_mode, "deterministic")
+        self.assertEqual(review_status, "deterministic only (flag)")
+        self.assertEqual(reviews[0].source, "deterministic")
+        self.assertEqual(reviews[0].risk_level, "medium")
+        self.assertTrue(reviews[0].assessment)
+
+    def test_reviewer_fallback_preserves_short_parse_failure_reason(self) -> None:
+        repo = RepoMetadata(
+            name="demo-repo",
+            path=Path("/tmp/demo-repo"),
+            branch="main",
+            recent_commits=["abc123 Tidy scripts"],
+            changed_files=["src/app.py", "src/util.py"],
+            diff_stat="2 files changed",
+            diff_summary=DiffSummary(files_changed=2, insertions=20, deletions=5),
+            has_uncommitted_changes=True,
+        )
+        findings = {
+            str(repo.path): [
+                CheckFinding(
+                    code="uncommitted_changes",
+                    severity="medium",
+                    title="Uncommitted changes",
+                    detail="The working tree still has uncommitted changes.",
+                    action_hint="Commit, stash, or discard the current working tree changes.",
+                )
+            ]
+        }
+
+        def invalid_json_response(
+            request_body: dict[str, object],
+            api_key: str,
+            config: AppConfig,
+        ) -> dict[str, object]:
+            return {"output_text": "not valid json\nsecond line that should be ignored"}
+
+        reviews, review_mode, review_status = review_repos(
+            [repo],
+            findings,
+            AppConfig(projects_root=Path("/tmp/projects")),
+            api_key="test-key",
+            request_fn=invalid_json_response,
         )
 
         self.assertEqual(review_mode, "fallback")
+        self.assertTrue(
+            review_status.startswith("fallback to deterministic (LLM parse failure: ")
+        )
+        self.assertIn("No JSON object found in LLM response.", review_status)
         self.assertEqual(reviews[0].source, "deterministic")
         self.assertEqual(reviews[0].risk_level, "medium")
         self.assertTrue(reviews[0].assessment)
@@ -80,7 +173,7 @@ class ReviewerTests(unittest.TestCase):
                 )
             }
 
-        reviews, review_mode = review_repos(
+        reviews, review_mode, review_status = review_repos(
             [repo],
             findings,
             AppConfig(projects_root=Path("/tmp/projects")),
@@ -89,6 +182,7 @@ class ReviewerTests(unittest.TestCase):
         )
 
         self.assertEqual(review_mode, "llm")
+        self.assertEqual(review_status, "LLM review succeeded")
         self.assertEqual(reviews[0].source, "llm")
         self.assertEqual(reviews[0].risk_level, "low")
         self.assertEqual(

@@ -60,6 +60,24 @@ class RepoScannerTests(unittest.TestCase):
             self.assertIn("README.md", repos[0].changed_files)
             self.assertGreater(repos[0].diff_summary.files_changed, 0)
 
+    def test_scanning_relative_dot_path_uses_non_blank_repo_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            now = datetime(2026, 4, 3, 20, 0, tzinfo=timezone.utc)
+            repo_path = root / "relative-repo"
+            self._init_repo(repo_path, now - timedelta(hours=2), "initial commit")
+
+            original_cwd = Path.cwd()
+            try:
+                os.chdir(repo_path)
+                config = AppConfig(projects_root=Path("."), lookback_days=1, max_repos=3)
+                repos = discover_recent_repos(config, now=now)
+            finally:
+                os.chdir(original_cwd)
+
+            self.assertEqual([repo.name for repo in repos], ["relative-repo"])
+            self.assertTrue(repos[0].path.is_absolute())
+
     def _init_repo(self, path: Path, commit_time: datetime, message: str) -> None:
         path.mkdir(parents=True, exist_ok=True)
         self._run(["git", "init"], cwd=path)

@@ -11,7 +11,7 @@ It is intentionally small:
 - no browser UI
 - no multi-agent orchestration
 
-## Usage
+## Run
 
 ```bash
 python run_repo_review.py
@@ -20,10 +20,33 @@ python run_repo_review.py
 Optional flags:
 
 ```bash
-python run_repo_review.py --days 2 --max-repos 5 --output output/custom_report.md
+python run_repo_review.py --days 2 --max-repos 5 --deterministic-only --output output/custom_report.md
 ```
 
 The script prints the digest to the terminal and writes a markdown report to `output/repo_review_report.md` by default.
+Use `--deterministic-only` to guarantee that no LLM or network call is attempted.
+
+## Test
+
+The repo uses only the Python standard library, so there are no third-party dependencies to install for the test suite.
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Inputs And Output
+
+Expected inputs:
+
+- local Git repos under `REPO_REVIEW_PROJECTS_ROOT` or `~/projects`
+- optional `.env` or shell environment overrides
+- optional `OPENAI_API_KEY` for LLM-assisted review
+
+Expected output:
+
+- terminal output with the full markdown digest
+- a markdown report written to `output/repo_review_report.md` by default
+- one section per recently changed repo with branch, commits, changed files, risk, and cleanup guidance
 
 ## Config
 
@@ -40,7 +63,7 @@ Useful environment overrides:
 - `OPENAI_MODEL`
 - `OPENAI_TIMEOUT_SECONDS`
 
-`OPENAI_API_KEY` is optional. If it is missing, or if the API call fails, the script still produces a report from deterministic scanning and checks.
+`OPENAI_API_KEY` is optional. If it is missing, if you pass `--deterministic-only`, or if the API call fails, the script still produces a report from deterministic scanning and checks.
 
 You can also place these values in a local `.env` file. Existing shell environment variables still take precedence.
 
@@ -64,12 +87,6 @@ Deterministic checks include:
 - code changes without tests touched
 - docs drift clues
 - uncommitted changes
-
-## Tests
-
-```bash
-python3 -m unittest discover -s tests -v
-```
 
 ## Small Next Upgrade
 

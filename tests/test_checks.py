@@ -5,12 +5,33 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from checks import run_checks
+from checks import find_suspicious_tracked_files, run_checks
 from config import AppConfig
 from repo_scanner import DiffSummary, RepoMetadata
 
 
 class CheckTests(unittest.TestCase):
+    def test_find_suspicious_tracked_files_ignores_examples_and_public_keys(self) -> None:
+        suspicious = find_suspicious_tracked_files(
+            [
+                ".env.example",
+                ".env.sample",
+                ".env",
+                "config/secrets.json",
+                "keys/public.key",
+                "keys/private.key",
+            ]
+        )
+
+        self.assertEqual(
+            suspicious,
+            [
+                ".env",
+                "config/secrets.json",
+                "keys/private.key",
+            ],
+        )
+
     def test_run_checks_flags_practical_hygiene_risks(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             repo_path = Path(tmpdir)

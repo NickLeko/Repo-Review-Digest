@@ -50,10 +50,12 @@ class FormatterTests(unittest.TestCase):
             generated_at=datetime(2026, 4, 3, 20, 0, tzinfo=timezone.utc),
             config=AppConfig(projects_root=Path("/tmp/projects")),
             review_mode="llm",
+            review_status="LLM review succeeded",
         )
 
         self.assertIn("# Repo Review Digest", report)
-        self.assertIn("## Repos touched today", report)
+        self.assertIn("Review status: LLM review succeeded", report)
+        self.assertIn("## Repos touched in the last 1 day", report)
         self.assertIn("### demo-repo", report)
         self.assertIn("## Top cleanup actions", report)
         self.assertIn("## Suggested Codex prompts", report)
@@ -65,11 +67,14 @@ class FormatterTests(unittest.TestCase):
             {},
             [],
             generated_at=datetime(2026, 4, 3, 20, 0, tzinfo=timezone.utc),
-            config=AppConfig(projects_root=Path("/tmp/projects")),
+            config=AppConfig(projects_root=Path("/tmp/projects"), lookback_days=30),
             review_mode="deterministic",
+            review_status="deterministic only (no repos)",
         )
 
         self.assertIn("No repos changed in the configured lookback window.", report)
+        self.assertIn("Review status: deterministic only (no repos)", report)
+        self.assertIn("## Repos touched in the last 30 days", report)
         self.assertIn("## Top cleanup actions", report)
         self.assertIn("## Suggested Codex prompts", report)
 

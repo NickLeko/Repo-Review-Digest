@@ -17,13 +17,15 @@ def build_markdown_report(
     generated_at: datetime,
     config: AppConfig,
     review_mode: str,
+    review_status: str,
 ) -> str:
     lines = [
         "# Repo Review Digest",
         f"Date: {generated_at.date().isoformat()}",
         f"Review mode: {_review_mode_label(review_mode)}",
+        f"Review status: {review_status}",
         "",
-        "## Repos touched today",
+        _repos_heading(config.lookback_days),
         "",
     ]
 
@@ -166,3 +168,8 @@ def _review_mode_label(review_mode: str) -> str:
         "deterministic": "deterministic checks only",
     }
     return labels.get(review_mode, review_mode)
+
+
+def _repos_heading(lookback_days: float) -> str:
+    day_label = "day" if lookback_days == 1 else "days"
+    return f"## Repos touched in the last {lookback_days:g} {day_label}"

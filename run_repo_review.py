@@ -27,6 +27,11 @@ def parse_args() -> argparse.Namespace:
         type=str,
         help="Markdown output path. Defaults to the value in config.py.",
     )
+    parser.add_argument(
+        "--deterministic-only",
+        action="store_true",
+        help="Skip LLM review and use deterministic checks only.",
+    )
     return parser.parse_args()
 
 
@@ -45,7 +50,12 @@ def main() -> int:
         str(repo.path): run_checks(repo, config)
         for repo in repos
     }
-    reviews, review_mode = review_repos(repos, findings_by_repo, config)
+    reviews, review_mode, review_status = review_repos(
+        repos,
+        findings_by_repo,
+        config,
+        deterministic_only=args.deterministic_only,
+    )
 
     report = build_markdown_report(
         repos,
@@ -54,6 +64,7 @@ def main() -> int:
         generated_at=datetime.now().astimezone(),
         config=config,
         review_mode=review_mode,
+        review_status=review_status,
     )
 
     config.output_path.parent.mkdir(parents=True, exist_ok=True)

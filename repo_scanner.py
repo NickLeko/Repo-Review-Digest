@@ -66,10 +66,11 @@ def discover_git_repos(root: Path) -> list[Path]:
     root = root.expanduser()
     if not root.exists():
         return []
+    root = root.resolve()
 
     repos: list[Path] = []
     for current_root, dirnames, filenames in os.walk(root):
-        current_path = Path(current_root)
+        current_path = Path(current_root).resolve()
 
         if ".git" in dirnames or ".git" in filenames:
             repos.append(current_path)
@@ -131,6 +132,7 @@ def collect_repo_metadata(
     config: AppConfig,
     last_changed_at: datetime | None = None,
 ) -> RepoMetadata:
+    repo_path = repo_path.expanduser().resolve()
     branch = (
         _run_git(repo_path, ["rev-parse", "--abbrev-ref", "HEAD"])
         or _run_git(repo_path, ["symbolic-ref", "--short", "HEAD"])

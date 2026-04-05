@@ -49,36 +49,59 @@ def review_repos(
     *,
     api_key: str | None = None,
     request_fn: ResponseRequestFn | None = None,
-) -> tuple[list[RepoReview], str]:
+    deterministic_only: bool = False,
+) -> tuple[list[RepoReview], str, str]:
     fallback_reviews = [
         _fallback_review(repo, findings_by_repo.get(str(repo.path), [])) for repo in repos
     ]
     if not repos:
-        return [], "deterministic"
+        return [], "deterministic", "deterministic only (no repos)"
+
+    fallback_reviews = _attach_codex_prompts(fallback_reviews, findings_by_repo, config)
+
+    if deterministic_only:
+        return fallback_reviews, "deterministic", "deterministic only (flag)"
 
     resolved_api_key = api_key if api_key is not None else os.getenv("OPENAI_API_KEY")
     if not resolved_api_key:
-        return _attach_codex_prompts(fallback_reviews, findings_by_repo, config), "deterministic"
+        return fallback_reviews, "deterministic", "deterministic only (no API key)"
 
     packets = _build_repo_packets(repos, findings_by_repo, config)
     request_fn = request_fn or _responses_request
 
     try:
-        raw_reviews = _call_openai_review(
-            packets,
-            config=config,
-            api_key=resolved_api_key,
-            request_fn=request_fn,
+        payload = request_fn(
+            _build_review_request_body(packets, config=config),
+            resolved_api_key,
+            config,
         )
+    except Exception as error:
+        return (
+            fallback_reviews,
+            "fallback",
+            f"fallback to deterministic (LLM error: {_short_error_reason(error)})",
+        )
+
+    try:
+        raw_reviews = _parse_review_payload(payload)
         merged_reviews = _merge_llm_reviews(
             repos,
             fallback_reviews,
             findings_by_repo,
             raw_reviews,
         )
-        return _attach_codex_prompts(merged_reviews, findings_by_repo, config), "llm"
-    except Exception:
-        return _attach_codex_prompts(fallback_reviews, findings_by_repo, config), "fallback"
+    except Exception as error:
+        return (
+            fallback_reviews,
+            "fallback",
+            f"fallback to deterministic (LLM parse failure: {_short_error_reason(error)})",
+        )
+
+    return (
+        _attach_codex_prompts(merged_reviews, findings_by_repo, config),
+        "llm",
+        "LLM review succeeded",
+    )
 
 
 def _build_repo_packets(
@@ -120,14 +143,12 @@ def _build_repo_packets(
     return packets
 
 
-def _call_openai_review(
+def _build_review_request_body(
     repo_packets: list[dict[str, object]],
     *,
     config: AppConfig,
-    api_key: str,
-    request_fn: ResponseRequestFn,
-) -> list[dict[str, object]]:
-    request_body: dict[str, object] = {
+) -> dict[str, object]:
+    return {
         "model": config.openai_model,
         "input": [
             {
@@ -151,7 +172,8 @@ def _call_openai_review(
         ],
     }
 
-    payload = request_fn(request_body, api_key, config)
+
+def _parse_review_payload(payload: dict[str, object]) -> list[dict[str, object]]:
     output_text = _extract_output_text(payload)
     response_data = json.loads(_extract_json_blob(output_text))
     repo_reviews = response_data.get("repo_reviews")
@@ -425,6 +447,20 @@ def _clean_text(value: object) -> str:
 def _normalize_risk(value: object) -> str:
     cleaned = _clean_text(value).lower()
     return cleaned if cleaned in {"low", "medium", "high"} else ""
+
+
+def _short_error_reason(error: Exception) -> str:
+    for line in str(error).splitlines():
+        cleaned = " ".join(line.split()).strip()
+        if cleaned:
+            return _truncate(cleaned, 100)
+    return error.__class__.__name__
+
+
+def _truncate(text: str, max_length: int) -> str:
+    if len(text) <= max_length:
+        return text
+    return text[: max_length - 3].rstrip() + "..."
 
 
 def _severity_rank(severity: str) -> int:
