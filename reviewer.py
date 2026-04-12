@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+import re
 from typing import Callable, Mapping, Sequence
 import urllib.error
 import urllib.request
@@ -112,16 +113,21 @@ def _build_repo_packets(
     packets: list[dict[str, object]] = []
     for repo in repos:
         findings = findings_by_repo.get(str(repo.path), [])
+        tracked_files = set(repo.tracked_files)
+        changed_files = repo.changed_files[: config.max_changed_files]
         packets.append(
             {
                 "repo_name": repo.name,
                 "repo_path": str(repo.path),
                 "branch": repo.branch,
                 "recent_commits": repo.recent_commits,
-                "changed_files": repo.changed_files[: config.max_changed_files],
+                "changed_files": changed_files,
                 "changed_files_truncated": max(
                     0, len(repo.changed_files) - config.max_changed_files
                 ),
+                "currently_tracked_changed_files": [
+                    path for path in changed_files if path in tracked_files
+                ],
                 "diff_summary": {
                     "files_changed": repo.diff_summary.files_changed,
                     "insertions": repo.diff_summary.insertions,
@@ -253,6 +259,7 @@ def _merge_llm_reviews(
     raw_reviews: list[dict[str, object]],
 ) -> list[RepoReview]:
     merged_reviews = {review.repo_path: review for review in fallback_reviews}
+    repos_by_path = {str(repo.path): repo for repo in repos}
 
     for raw_review in raw_reviews:
         if not isinstance(raw_review, dict):
@@ -273,11 +280,19 @@ def _merge_llm_reviews(
             or fallback.optional_improvement,
             source="llm",
         )
-        merged_reviews[repo_path] = _de_genericize_review(
+        merged_review = _de_genericize_review(
             merged_review,
             fallback,
             findings_by_repo.get(repo_path, []),
         )
+        repo = repos_by_path.get(repo_path)
+        if repo:
+            merged_review = _enforce_tracked_file_cleanup_guard(
+                merged_review,
+                fallback,
+                repo,
+            )
+        merged_reviews[repo_path] = merged_review
 
     return [merged_reviews[str(repo.path)] for repo in repos]
 
@@ -414,6 +429,53 @@ def _de_genericize_review(
     if reset_risk:
         review.risk_level = fallback.risk_level
     return review
+
+
+def _enforce_tracked_file_cleanup_guard(
+    review: RepoReview,
+    fallback: RepoReview,
+    repo: RepoMetadata,
+) -> RepoReview:
+    if not _looks_like_stop_tracking_cleanup(review.top_cleanup_action):
+        return review
+    if _stop_tracking_cleanup_names_tracked_file(review.top_cleanup_action, repo):
+        return review
+
+    review.top_cleanup_action = fallback.top_cleanup_action
+    review.risk_level = fallback.risk_level
+    if _looks_like_stop_tracking_cleanup(review.optional_improvement):
+        review.optional_improvement = fallback.optional_improvement
+    return review
+
+
+def _looks_like_stop_tracking_cleanup(text: str) -> bool:
+    lowered = text.lower()
+    patterns = (
+        r"\bstop\s+tracking\b",
+        r"\bun-?track(?:\s|$)",
+        r"\bgit\s+rm\s+--cached\b",
+        r"\bremove(?:\s+\S+){0,12}\s+from\s+git\b",
+        r"\bremove(?:\s+\S+){0,12}\s+from\s+version\s+control\b",
+        r"\bremove(?:\s+\S+){0,12}\s+from\s+the\s+repo(?:sitory)?\b",
+    )
+    return any(re.search(pattern, lowered) for pattern in patterns)
+
+
+def _stop_tracking_cleanup_names_tracked_file(
+    cleanup_action: str,
+    repo: RepoMetadata,
+) -> bool:
+    lowered = cleanup_action.lower()
+    for tracked_file in repo.tracked_files:
+        normalized = tracked_file.strip()
+        if not normalized:
+            continue
+        if normalized.lower() in lowered:
+            return True
+        file_name = os.path.basename(normalized).lower()
+        if file_name and file_name in lowered:
+            return True
+    return False
 
 
 def _has_finding(findings: list[CheckFinding], code: str) -> bool:

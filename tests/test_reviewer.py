@@ -192,6 +192,95 @@ class ReviewerTests(unittest.TestCase):
         self.assertEqual(reviews[0].top_cleanup_action, "")
         self.assertEqual(reviews[0].optional_improvement, "")
 
+    def test_reviewer_drops_stop_tracking_cleanup_for_untracked_file(self) -> None:
+        repo = RepoMetadata(
+            name="knowledge-vault",
+            path=Path("/tmp/knowledge-vault"),
+            branch="main",
+            recent_commits=["abc123 Ignore Obsidian graph state"],
+            changed_files=[".obsidian/graph.json"],
+            diff_stat="1 file changed",
+            diff_summary=DiffSummary(files_changed=1, insertions=1, deletions=1),
+            has_uncommitted_changes=False,
+            tracked_files=["README.md"],
+        )
+        findings = {str(repo.path): []}
+
+        def request_with_untracked_cleanup(
+            request_body: dict[str, object],
+            api_key: str,
+            config: AppConfig,
+        ) -> dict[str, object]:
+            repos = request_body["input"][1]["content"][0]["text"]
+            self.assertIn("currently_tracked_changed_files", repos)
+            return {
+                "output_text": (
+                    '{"repo_reviews":[{"repo_path":"/tmp/knowledge-vault",'
+                    '"risk_level":"medium",'
+                    '"assessment":"The Obsidian graph file should not be tracked.",'
+                    '"top_cleanup_action":"Stop tracking .obsidian/graph.json.",'
+                    '"optional_improvement":""}]}'
+                )
+            }
+
+        reviews, review_mode, review_status = review_repos(
+            [repo],
+            findings,
+            AppConfig(projects_root=Path("/tmp/projects")),
+            api_key="test-key",
+            request_fn=request_with_untracked_cleanup,
+        )
+
+        self.assertEqual(review_mode, "llm")
+        self.assertEqual(review_status, "LLM review succeeded")
+        self.assertEqual(reviews[0].risk_level, "low")
+        self.assertEqual(reviews[0].top_cleanup_action, "")
+
+    def test_reviewer_keeps_stop_tracking_cleanup_for_tracked_file(self) -> None:
+        repo = RepoMetadata(
+            name="knowledge-vault",
+            path=Path("/tmp/knowledge-vault"),
+            branch="main",
+            recent_commits=["abc123 Track Obsidian graph state"],
+            changed_files=[".obsidian/graph.json"],
+            diff_stat="1 file changed",
+            diff_summary=DiffSummary(files_changed=1, insertions=1, deletions=1),
+            has_uncommitted_changes=False,
+            tracked_files=[".obsidian/graph.json", "README.md"],
+        )
+        findings = {str(repo.path): []}
+
+        def request_with_tracked_cleanup(
+            request_body: dict[str, object],
+            api_key: str,
+            config: AppConfig,
+        ) -> dict[str, object]:
+            return {
+                "output_text": (
+                    '{"repo_reviews":[{"repo_path":"/tmp/knowledge-vault",'
+                    '"risk_level":"medium",'
+                    '"assessment":"The Obsidian graph file is tracked.",'
+                    '"top_cleanup_action":"Stop tracking .obsidian/graph.json.",'
+                    '"optional_improvement":""}]}'
+                )
+            }
+
+        reviews, review_mode, review_status = review_repos(
+            [repo],
+            findings,
+            AppConfig(projects_root=Path("/tmp/projects")),
+            api_key="test-key",
+            request_fn=request_with_tracked_cleanup,
+        )
+
+        self.assertEqual(review_mode, "llm")
+        self.assertEqual(review_status, "LLM review succeeded")
+        self.assertEqual(reviews[0].risk_level, "medium")
+        self.assertEqual(
+            reviews[0].top_cleanup_action,
+            "Stop tracking .obsidian/graph.json.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

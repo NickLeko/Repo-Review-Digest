@@ -37,6 +37,8 @@ def build_reviewer_user_prompt(
         "- Suggest one cleanup action per repo at most.\n"
         "- Prefer repo-specific maintainer advice over generic security boilerplate.\n"
         "- Do not recommend secret scanning or hardcoded-endpoint checks without concrete evidence in the packet.\n"
+        "- Only recommend stopping tracking or removing a file from git when that file is listed "
+        "in currently_tracked_changed_files or a deterministic check explicitly says it is tracked.\n"
         "- If the repo looks healthy, say so and a top_cleanup_action may be `none required right now`.\n"
         "- Suggest an optional improvement only if the ROI is clearly worthwhile.\n"
         "- Avoid style-only feedback.\n\n"
